@@ -2,8 +2,30 @@ import pandas as pd
 
 NOT_SPEND = ["SELF TRANSFER", "CREDITCARD BILL", "WALLET TOPUP"]
 
+COLUMNS = ["datetime", "description", "amount", "type", "utr", "balance"]
+
+def read_pdf(file):
+    """Reads a text PDF with one bordered table that has the columns above."""
+    import pdfplumber
+    rows = []
+    with pdfplumber.open(file) as pdf:
+        for page in pdf.pages:
+            for table in page.extract_tables():
+                rows += [r for r in table if r != COLUMNS]
+    if not rows or len(rows[0]) != len(COLUMNS):
+        raise ValueError("No transaction table in the supported layout")
+    return pd.DataFrame(rows, columns=COLUMNS)
+
 def load(file):
-    df = pd.read_csv(file, parse_dates=["datetime"], dtype={"utr": str})
+    if str(getattr(file, "name", file)).lower().endswith(".pdf"):
+        df = read_pdf(file)
+    else:
+        df = pd.read_csv(file, dtype={"utr": str})
+    missing = [c for c in COLUMNS if c not in df.columns]
+    if missing:
+        raise ValueError(f"Missing columns: {', '.join(missing)}")
+    df["datetime"] = pd.to_datetime(df["datetime"])
+    df[["amount", "balance"]] = df[["amount", "balance"]].apply(pd.to_numeric)
     return df.sort_values("datetime").reset_index(drop=True)
 
 def true_spend(df):

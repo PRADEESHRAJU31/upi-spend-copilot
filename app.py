@@ -15,7 +15,7 @@ st.markdown("""<style>
 </style>""", unsafe_allow_html=True)
 
 st.sidebar.title("💸 UPI Spend Copilot")
-file = st.sidebar.file_uploader("Your UPI statement (CSV)", type="csv")
+file = st.sidebar.file_uploader("Your UPI statement (CSV or PDF)", type=["csv", "pdf"])
 if not file and st.sidebar.toggle("Use sample data", True):
     file = "mock_upi_transactions.csv"
 if not file:
@@ -23,7 +23,11 @@ if not file:
     st.info("Upload a statement or turn on sample data in the sidebar.")
     st.stop()
 
-df = load(file)
+try:
+    df = load(file)
+except Exception as e:
+    st.error(f"Could not read this statement. {e}")
+    st.stop()
 result = true_spend(df)
 people = st.sidebar.number_input("People in the group dinner", 2, 20, 3)
 split = group_split(df, people)
