@@ -13,10 +13,11 @@ def evidence(df, split):
         items.append((f"{month} {cat}", total, rows, f"Sum of {len(rows)} payments"))
     if split:
         dinner = d[d["description"].str.contains("GROUPDINNER")].tail(1)
-        food = d[(d["month"] == "December") & (d["category"] == "Food")]
+        month = dinner["month"].iloc[0]
+        food = d[(d["month"] == month) & (d["category"] == "Food")]
         others = split["Bill"] - split["Your share"]
         total = int(food["amount"].sum())
-        items.append(("December Food, your share only", total - others, food,
+        items.append((f"{month} Food, your share only", total - others, food,
                       f"₹{total:,} paid, minus friends' share of ₹{others:,}"))
         for label in ["Bill", "Your share", "Still owed to you"]:
             items.append((f"Group dinner: {label}", split[label], dinner,

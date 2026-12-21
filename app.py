@@ -34,12 +34,13 @@ split = group_split(df, people)
 if split:
     result["True spend"] -= split["Bill"] - split["Your share"]
 
+bills = st.sidebar.number_input("Bills due before the 1st (₹)", 0, 100000, 0, step=100)
 balance = int(df["balance"].iloc[-1])
-future = forecast(df)
+future = forecast(df, bills)
 short = future[future["balance"] < 0]
 status = (f"At your usual pace, money runs out on {short['date'].iloc[0]:%d %b}."
           if not short.empty else "Your money should last until the 1st.")
-safe_today = max(balance - 500, 0) // max(len(future), 1)
+safe_today = max(balance - bills - 500, 0) // max(len(future), 1)
 cut, late_spent = impulse_cut(df, len(future))
 cut = min(cut, safe_today)
 safe_today -= cut
@@ -73,7 +74,7 @@ with home:
         for desc, group in regular.groupby("description"):
             last = group.iloc[-1]
             due = last["datetime"] + pd.DateOffset(months=1)
-            name = "Credit card bill" if "CREDITCARD" in desc else "StreamBox AutoPay"
+            name = "Credit card bill" if "CREDITCARD" in desc else f"{desc.split('/')[1].title()} AutoPay"
             with st.container(border=True):
                 st.write(f"**{name}**, ₹{last['amount']:,}")
                 st.caption(f"Expected around {due:%d %b}, based on last month")
@@ -89,7 +90,6 @@ with home:
                      hide_index=True)
 
 with plan:
-    bills = st.number_input("Bills due before the 1st (₹)", 0, 100000, 0, step=100)
     skip = st.toggle("What if I skip late-night orders?")
     cancel = st.toggle("What if I cancel the AutoPay?")
     lines, saved = what_if(df, bills, skip, cancel)

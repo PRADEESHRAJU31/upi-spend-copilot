@@ -25,9 +25,10 @@ def build_facts(df, split):
     totals = d.groupby(["month", "category"])["amount"].sum()
     lines = [f"{m} {c}: ₹{v}" for (m, c), v in totals.items()]
     if split:
-        lines.append(f"December Food includes a group dinner of ₹{split['Bill']}; your share is ₹{split['Your share']}")
-        food = int(totals.get(("December", "Food"), 0)) - split["Bill"] + split["Your share"]
-        lines.append(f"December Food, your own share only: ₹{food}")
+        month = df[df["description"].str.contains("GROUPDINNER")]["datetime"].iloc[-1].strftime("%B")
+        lines.append(f"{month} Food includes a group dinner of ₹{split['Bill']}; your share is ₹{split['Your share']}")
+        food = int(totals.get((month, "Food"), 0)) - split["Bill"] + split["Your share"]
+        lines.append(f"{month} Food, your own share only: ₹{food}")
         lines.append(f"Friends still owe you: ₹{split['Still owed to you']}")
     lines.append(f"Current balance: ₹{int(df['balance'].iloc[-1])}")
     lines.append(f"Usual daily spend: ₹{daily_spend(df)}")
