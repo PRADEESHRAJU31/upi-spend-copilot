@@ -1,3 +1,4 @@
+import altair as alt
 import pandas as pd
 import streamlit as st
 from engine import load, true_spend, group_split, daily_spend, forecast, can_afford
@@ -7,11 +8,25 @@ from features import what_if, dispute_ui, worth_it_ui, impulse_cut
 
 st.set_page_config(page_title="UPI Spend Copilot", page_icon="💸", layout="wide")
 st.markdown("""<style>
-.block-container {max-width: 1050px; padding-top: 3rem;}
-.hero {background: #0b3d2e; color: #fff; border-radius: 20px; padding: 26px 30px; margin-bottom: 18px;}
-.hero p {margin: 0; color: #cfe8dd;}
-.hero .big {font-size: 3rem; font-weight: 700; color: #fff; line-height: 1.2;}
-[data-testid="stMetric"] {background: #fff; border: 1px solid #dde7e2; border-radius: 14px; padding: 14px 16px;}
+.block-container {max-width: 1100px; padding-top: 3rem;}
+.hero {display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap;
+  background: linear-gradient(135deg, #082d22, #0b6e4f); color: #fff; border-radius: 24px;
+  padding: 28px 32px; margin-bottom: 18px; box-shadow: 0 14px 34px rgba(11,61,46,.25);}
+.hero p {margin: 0; color: #d5efe4;}
+.hero .big {font-size: 3.4rem; font-weight: 800; color: #fff; line-height: 1.15;}
+.chip {display: inline-block; background: rgba(255,255,255,.14); border-radius: 99px;
+  padding: 5px 14px; margin: 12px 8px 0 0; font-size: .9rem;}
+.ring {width: 128px; height: 128px; border-radius: 50%; display: grid; place-items: center;}
+.ring div {width: 100px; height: 100px; border-radius: 50%; background: #0a4a37; display: grid;
+  place-content: center; text-align: center; line-height: 1.2;}
+.ring b {font-size: 1.8rem;}
+[data-testid="stMetric"] {background: #fff; border: 1px solid #dde7e2; border-radius: 16px;
+  padding: 16px 18px; box-shadow: 0 4px 14px rgba(20,36,29,.06); transition: transform .15s;}
+[data-testid="stMetric"]:hover {transform: translateY(-3px);}
+[data-baseweb="tab-list"] {gap: 8px;}
+button[data-baseweb="tab"] {background: #fff; border: 1px solid #dde7e2; border-radius: 99px; padding: 4px 18px;}
+button[data-baseweb="tab"][aria-selected="true"] {background: #dcefe6; border-color: #0b6e4f;}
+[data-baseweb="tab-highlight"], [data-baseweb="tab-border"] {display: none;}
 </style>""", unsafe_allow_html=True)
 
 st.sidebar.title("💸 UPI Spend Copilot")
@@ -44,10 +59,15 @@ safe_today = max(balance - bills - 500, 0) // max(len(future), 1)
 cut, late_spent = impulse_cut(df, len(future))
 cut = min(cut, safe_today)
 safe_today -= cut
-st.markdown(f"""<div class="hero"><p>Safe to spend per day until the 1st</p>
-<div class="big">₹{safe_today:,}</div>
-<p>Balance ₹{balance:,}. You usually spend ₹{daily_spend(df):,} a day. {status}</p></div>""",
-            unsafe_allow_html=True)
+days_left = len(future)
+month_days = df["datetime"].max().days_in_month
+done = round(100 * (month_days - days_left) / month_days)
+st.markdown(f"""<div class="hero"><div><p>Safe to spend per day until the 1st</p>
+<div class="big">₹{safe_today:,}</div><p>{status}</p>
+<span class="chip">Balance ₹{balance:,}</span><span class="chip">Usual spend ₹{daily_spend(df):,}/day</span>
+<span class="chip">Bills ₹{bills:,}</span></div>
+<div class="ring" style="background: conic-gradient(#7ee2b8 {done}%, rgba(255,255,255,.18) 0);">
+<div><b>{days_left}</b><span>days left</span></div></div></div>""", unsafe_allow_html=True)
 if cut:
     st.warning(f"🌙 Impulse Shield: ₹{late_spent:,} of late-night orders in the last 7 days "
                f"lowered your daily limit by ₹{cut:,}.")
@@ -66,7 +86,13 @@ with home:
         months = d["datetime"].dt.strftime("%B")
         month = st.radio("Month", list(months.unique())[::-1], horizontal=True)
         totals = d[months == month].groupby("category")["amount"].sum().reset_index()
-        st.bar_chart(totals, x="category", y="amount", horizontal=True, color="#0b6e4f")
+        donut = alt.Chart(totals).mark_arc(innerRadius=75, cornerRadius=5, padAngle=0.02).encode(
+            theta="amount:Q",
+            color=alt.Color("category:N", scale=alt.Scale(scheme="tableau10"), title=None),
+            tooltip=["category", "amount"])
+        total_text = alt.Chart(pd.DataFrame({"t": [f"₹{totals['amount'].sum():,}"]})).mark_text(
+            fontSize=22, fontWeight="bold").encode(text="t:N")
+        st.altair_chart(donut + total_text, width="stretch")
         st.caption("Payments by category, before refunds and friends' shares.")
     with right:
         st.subheader("Upcoming bills")
