@@ -1,62 +1,104 @@
+import pandas as pd
 import streamlit as st
-from engine import load, true_spend, group_split, daily_spend, can_afford
+from engine import load, true_spend, group_split, daily_spend, forecast, can_afford
 from privacy_shield import mask
-from agent import agent_ui
+from agent import agent_ui, categorised
 from features import what_if, dispute_ui, worth_it_ui
 
-st.set_page_config(page_title="UPI Spend Copilot", layout="wide")
-st.title("UPI Spend Copilot")
-file = st.file_uploader("Upload your UPI statement (CSV)", type="csv")
-if st.toggle("Use sample data"):
+st.set_page_config(page_title="UPI Spend Copilot", page_icon="💸", layout="wide")
+st.markdown("""<style>
+.block-container {max-width: 1050px; padding-top: 3rem;}
+.hero {background: #0b3d2e; color: #fff; border-radius: 20px; padding: 26px 30px; margin-bottom: 18px;}
+.hero p {margin: 0; color: #cfe8dd;}
+.hero .big {font-size: 3rem; font-weight: 700; color: #fff; line-height: 1.2;}
+[data-testid="stMetric"] {background: #fff; border: 1px solid #dde7e2; border-radius: 14px; padding: 14px 16px;}
+</style>""", unsafe_allow_html=True)
+
+st.sidebar.title("💸 UPI Spend Copilot")
+file = st.sidebar.file_uploader("Your UPI statement (CSV)", type="csv")
+if not file and st.sidebar.toggle("Use sample data", True):
     file = "mock_upi_transactions.csv"
+if not file:
+    st.title("UPI Spend Copilot")
+    st.info("Upload a statement or turn on sample data in the sidebar.")
+    st.stop()
 
-if file:
-    df = load(file)
-    result = true_spend(df)
-    people = st.sidebar.number_input("People in the group dinner", 2, 20, 3)
-    split = group_split(df, people)
-    if split:
-        result["True spend"] -= split["Bill"] - split["Your share"]
-    overview, plan, ask, habits, privacy = st.tabs(
-        ["Overview", "Forecast", "Ask", "Worth it?", "Privacy"])
+df = load(file)
+result = true_spend(df)
+people = st.sidebar.number_input("People in the group dinner", 2, 20, 3)
+split = group_split(df, people)
+if split:
+    result["True spend"] -= split["Bill"] - split["Your share"]
 
-    with overview:
-        for col, (name, value) in zip(st.columns(4), result.items()):
-            col.metric(name, f"₹{value:,}")
+balance = int(df["balance"].iloc[-1])
+future = forecast(df)
+short = future[future["balance"] < 0]
+status = (f"At your usual pace, money runs out on {short['date'].iloc[0]:%d %b}."
+          if not short.empty else "Your money should last until the 1st.")
+safe_today = max(balance - 500, 0) // max(len(future), 1)
+st.markdown(f"""<div class="hero"><p>Safe to spend per day until the 1st</p>
+<div class="big">₹{safe_today:,}</div>
+<p>Balance ₹{balance:,}. You usually spend ₹{daily_spend(df):,} a day. {status}</p></div>""",
+            unsafe_allow_html=True)
+
+home, plan, ask, habits, privacy = st.tabs(
+    ["🏠 Home", "📈 Forecast", "💬 Ask", "👍 Worth it?", "🔒 Privacy"])
+
+with home:
+    for col, (name, value) in zip(st.columns(4), result.items()):
+        col.metric(name, f"₹{value:,}")
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        st.subheader("Where your money went")
+        d = categorised(df)
+        d = d[d["category"] != "Money moved"]
+        months = d["datetime"].dt.strftime("%B")
+        month = st.radio("Month", list(months.unique())[::-1], horizontal=True)
+        totals = d[months == month].groupby("category")["amount"].sum().reset_index()
+        st.bar_chart(totals, x="category", y="amount", horizontal=True, color="#0b6e4f")
+        st.caption("Payments by category, before refunds and friends' shares.")
+    with right:
+        st.subheader("Upcoming bills")
+        regular = df[df["description"].str.contains("AUTOPAY|CREDITCARD")]
+        for desc, group in regular.groupby("description"):
+            last = group.iloc[-1]
+            due = last["datetime"] + pd.DateOffset(months=1)
+            name = "Credit card bill" if "CREDITCARD" in desc else "StreamBox AutoPay"
+            with st.container(border=True):
+                st.write(f"**{name}**, ₹{last['amount']:,}")
+                st.caption(f"Expected around {due:%d %b}, based on last month")
         if split:
-            st.subheader("Group dinner split")
-            for col, (name, value) in zip(st.columns(4), split.items()):
-                col.metric(name, f"₹{value:,}")
-        st.subheader("Duplicate watchdog")
-        dispute_ui(df)
-        with st.expander("All transactions"):
-            st.dataframe(df)
+            st.subheader("Group dinner")
+            st.progress(min(split["Friends paid"] / max(split["Bill"] - split["Your share"], 1), 1.0))
+            st.write(f"₹{split['Still owed to you']:,} still owed to you")
+    st.subheader("Duplicate watchdog")
+    dispute_ui(df)
+    with st.expander("All transactions"):
+        search = st.text_input("Search by merchant")
+        st.dataframe(df[df["description"].str.contains(search, case=False, regex=False)],
+                     hide_index=True)
 
-    with plan:
-        bills = st.number_input("Bills due before the 1st (₹)", 0, 100000, 0, step=100)
-        skip = st.toggle("What if I skip late-night orders?")
-        cancel = st.toggle("What if I cancel the AutoPay?")
-        future, saved = what_if(df, bills, skip, cancel)
-        st.write(f"You usually spend about ₹{daily_spend(df):,} a day. What-if recovers ₹{saved:,}.")
-        for column in ["as things are", "what if"]:
-            short = future[future[column] < 0]
-            when = f"runs out on {short['date'].iloc[0]:%d %b}" if not short.empty else "lasts until the 1st"
-            st.write(f"**{column.capitalize()}:** money {when}.")
-        st.line_chart(future, x="date", y=["as things are", "what if"], color=["#d9480f", "#2b8a3e"])
-        st.subheader("Can I afford this?")
-        price = st.number_input("Price (₹)", 0, 1000000, 8000, step=100)
-        verdict, free = can_afford(df, price, bills)
-        show = {"Safe": st.success, "Tight": st.warning, "Risky": st.error}[verdict]
-        show(f"{verdict}. Free money after daily spend, bills and a ₹500 buffer: ₹{free:,}")
+with plan:
+    bills = st.number_input("Bills due before the 1st (₹)", 0, 100000, 0, step=100)
+    skip = st.toggle("What if I skip late-night orders?")
+    cancel = st.toggle("What if I cancel the AutoPay?")
+    lines, saved = what_if(df, bills, skip, cancel)
+    st.write(f"What-if recovers ₹{saved:,}.")
+    st.line_chart(lines, x="date", y=["as things are", "what if"], color=["#d9480f", "#0b6e4f"])
+    st.subheader("Can I afford this?")
+    price = st.number_input("Price (₹)", 0, 1000000, 8000, step=100)
+    verdict, free = can_afford(df, price, bills)
+    show = {"Safe": st.success, "Tight": st.warning, "Risky": st.error}[verdict]
+    show(f"{verdict}. Free money after daily spend, bills and a ₹500 buffer: ₹{free:,}")
 
-    with ask:
-        agent_ui(df, split)
+with ask:
+    agent_ui(df, split)
 
-    with habits:
-        worth_it_ui(df)
+with habits:
+    worth_it_ui(df)
 
-    with privacy:
-        st.write("The AI gets only category totals and your masked question. Masking example:")
-        safe = df[["datetime", "description", "amount", "type"]].copy()
-        safe["description"] = safe["description"].map(mask)
-        st.dataframe(safe)
+with privacy:
+    st.write("The AI gets only category totals and your masked question. Masking example:")
+    safe = df[["datetime", "description", "amount", "type"]].copy()
+    safe["description"] = safe["description"].map(mask)
+    st.dataframe(safe, hide_index=True)
