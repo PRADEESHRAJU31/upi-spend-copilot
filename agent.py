@@ -3,6 +3,7 @@ import streamlit as st
 from db import rules, remember
 from engine import daily_spend, forecast
 from privacy_shield import mask
+from proof import show_proof
 
 MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
 CATEGORIES = {"ZOMATO": "Food", "SWIGGY": "Food", "TEASTALL": "Food", "CANTEEN": "Food",
@@ -95,11 +96,13 @@ def agent_ui(df, split):
         if answer and matched and amounts(answer) <= amounts(facts):
             st.write(answer)
             st.success("Matched ✓ Totals reconcile and every amount appears in the Python facts.")
+            show_proof(df, split, answer)
             trace.append("Verify: passed")
         else:
             if answer:
                 st.warning("AI answer blocked because it failed verification.")
             st.code(facts, language=None)
+            show_proof(df, split, facts)
         trace.append("Update: saved corrections apply to the next question")
     with st.expander("Agent trace", expanded=True):
         for step in trace:
