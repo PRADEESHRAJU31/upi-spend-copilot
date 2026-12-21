@@ -3,7 +3,6 @@ import streamlit as st
 from db import rules, remember
 from engine import daily_spend, forecast
 from privacy_shield import mask
-from proof import show_proof
 
 MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
 CATEGORIES = {"ZOMATO": "Food", "SWIGGY": "Food", "TEASTALL": "Food", "CANTEEN": "Food",
@@ -72,38 +71,5 @@ def agent_ui(df, split):
     q = st.text_input("Question", placeholder="How much did I spend on food in December?")
     if not q:
         return
-    trace = [f"Observe: {mask(q)}"]
-    if wants_payment(q):
-        trace.append("Plan: payment request, so stop for human approval")
-        st.warning("This looks like a payment. I cannot move money without you.")
-        yes, no = st.columns(2)
-        if yes.button("Approve"):
-            st.info("Approval recorded. This prototype has no payment access, so pay in your UPI app.")
-        if no.button("Cancel"):
-            st.info("Cancelled. Nothing was paid.")
-    else:
-        facts, matched = build_facts(df, split)
-        trace += ["Analyse: Python calculated the totals", "Plan: answer from those facts only"]
-        answer = None
-        if key:
-            try:
-                answer, model = ask_gemini(q, facts, key)
-                trace.append(f"Execute: answered by {model}")
-            except Exception as e:
-                st.error(f"Gemini call failed: {e}")
-        else:
-            st.info("Add your Gemini key in the sidebar. Showing the Python facts for now.")
-        if answer and matched and amounts(answer) <= amounts(facts):
-            st.write(answer)
-            st.success("Matched ✓ Totals reconcile and every amount appears in the Python facts.")
-            show_proof(df, split, answer)
-            trace.append("Verify: passed")
-        else:
-            if answer:
-                st.warning("AI answer blocked because it failed verification.")
-            st.code(facts, language=None)
-            show_proof(df, split, facts)
-        trace.append("Update: saved corrections apply to the next question")
-    with st.expander("Agent trace", expanded=True):
-        for step in trace:
-            st.write(step)
+    from flow import run_flow
+    run_flow(q, df, split, key)
