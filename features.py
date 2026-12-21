@@ -60,3 +60,15 @@ def worth_it_ui(df):
         st.error(f"You regret {regret}% of late-night orders. Strong alert is now on.")
     else:
         st.success(f"You regret {regret}% of late-night orders. The alert stays quiet.")
+
+def impulse_cut(df, days_left):
+    """Pay back last week's late-night orders over the remaining days,
+    unless 5 ratings show the user usually finds them worth it."""
+    late = late_orders(df)
+    week_start = df["datetime"].max().normalize() - pd.Timedelta(days=6)
+    spent = int(late[late["datetime"] >= week_start]["amount"].sum())
+    saved = ratings()
+    mine = [saved[u] for u in late.tail(5)["utr"] if u in saved]
+    if len(mine) == 5 and mine.count(0) < 3:
+        return 0, spent
+    return spent // max(days_left, 1), spent

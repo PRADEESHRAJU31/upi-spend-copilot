@@ -3,7 +3,7 @@ import streamlit as st
 from engine import load, true_spend, group_split, daily_spend, forecast, can_afford
 from privacy_shield import mask
 from agent import agent_ui, categorised
-from features import what_if, dispute_ui, worth_it_ui
+from features import what_if, dispute_ui, worth_it_ui, impulse_cut
 
 st.set_page_config(page_title="UPI Spend Copilot", page_icon="💸", layout="wide")
 st.markdown("""<style>
@@ -40,10 +40,16 @@ short = future[future["balance"] < 0]
 status = (f"At your usual pace, money runs out on {short['date'].iloc[0]:%d %b}."
           if not short.empty else "Your money should last until the 1st.")
 safe_today = max(balance - 500, 0) // max(len(future), 1)
+cut, late_spent = impulse_cut(df, len(future))
+cut = min(cut, safe_today)
+safe_today -= cut
 st.markdown(f"""<div class="hero"><p>Safe to spend per day until the 1st</p>
 <div class="big">₹{safe_today:,}</div>
 <p>Balance ₹{balance:,}. You usually spend ₹{daily_spend(df):,} a day. {status}</p></div>""",
             unsafe_allow_html=True)
+if cut:
+    st.warning(f"🌙 Impulse Shield: ₹{late_spent:,} of late-night orders in the last 7 days "
+               f"lowered your daily limit by ₹{cut:,}.")
 
 home, plan, ask, habits, privacy = st.tabs(
     ["🏠 Home", "📈 Forecast", "💬 Ask", "👍 Worth it?", "🔒 Privacy"])
